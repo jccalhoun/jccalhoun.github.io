@@ -66,7 +66,7 @@
 <body>
 <main>
   <header>
-    <h1>String Lights</h1>
+    <h1>String Lights <span id="ver" style="font-size:.7rem;color:var(--muted);font-weight:400"></span></h1>
     <div class="status"><span id="dot" class="dot"></span><span id="statusText">Not connected</span></div>
   </header>
 
@@ -305,6 +305,10 @@ if (typeof module !== 'undefined') module.exports = Proto;
 (() => {
   const SERVICE = 0x1910, WRITE_CHAR = 0x2b11, NOTIFY_CHAR = 0x2b10;
   const $ = id => document.getElementById(id);
+  const VERSION = 'v3';
+  // The lights report every setting as {ts, value}; only the bare value may be sent back.
+  const unwrap = v => (v && typeof v === 'object' && !Array.isArray(v) && 'value' in v) ? v.value : v;
+  const unwrapAll = o => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, unwrap(v)]));
   const store = {
     get(k, d) { try { const v = localStorage.getItem('lights.' + k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
     set(k, v) { try { localStorage.setItem('lights.' + k, JSON.stringify(v)); } catch (_) {} },
@@ -346,6 +350,7 @@ if (typeof module !== 'undefined') module.exports = Proto;
     $('dot').className = 'dot' + (state ? ' ' + state : '');
   }
 
+  $('ver').textContent = VERSION;
   if (!navigator.bluetooth) { $('noBt').classList.remove('hidden'); $('btnConnect').disabled = true; }
 
   // ---------- connect ----------
@@ -373,13 +378,13 @@ if (typeof module !== 'undefined') module.exports = Proto;
     const notify = await svc.getCharacteristic(NOTIFY_CHAR);
     notify.addEventListener('characteristicvaluechanged', onNotify);
     await notify.startNotifications();
-    log('info', `Connected. Write supports: ${writeChar.properties.writeWithoutResponse ? 'without-response ' : ''}${writeChar.properties.write ? 'with-response' : ''}`);
+    log('info', `Page ${VERSION}. Connected. Write supports: ${writeChar.properties.writeWithoutResponse ? 'without-response ' : ''}${writeChar.properties.write ? 'with-response' : ''}`);
     setStatus('Connected', 'on');
     ['quick', 'music', 'presets', 'allProps', 'tools'].forEach(id => $(id).classList.remove('hidden'));
     $('btnConnect').textContent = 'Reconnect';
     renderPresets();
     const saved = store.get('props.' + device.id, null);
-    if (saved && !Object.keys(props).length) { props = saved; renderAll(); }
+    if (saved && !Object.keys(props).length) { props = unwrapAll(saved); renderAll(); }
     setTimeout(requestAll, 400);
   }
   function onDisconnected() {
@@ -458,14 +463,15 @@ if (typeof module !== 'undefined') module.exports = Proto;
       let changed = false;
       for (const [k, v] of Object.entries(data)) {
         if (k === 'properties' || k === 'devices') continue;
-        if (!(k in props)) changed = true;
-        props[k] = v && typeof v === 'object' && 'value' in v ? v.value : v;
+        const val = unwrap(v);
+        if (!(k in props) || typeof props[k] !== typeof val) changed = true;
+        props[k] = val;
       }
       store.set('props.' + (device && device.id), props);
       changed ? renderAll() : refreshValues();
     }
   }
-  const setProp = (k, v) => { props[k] = v; refreshValues(); return send({ type: 'thing.property.set', data: { [k]: v } }); };
+  const setProp = (k, v) => { v = unwrap(v); props[k] = v; refreshValues(); return send({ type: 'thing.property.set', data: { [k]: v } }); };
   // Sliders fire constantly; only send the latest value at most every 150 ms.
   const throttled = {};
   function setPropThrottled(k, v) {
@@ -476,7 +482,7 @@ if (typeof module !== 'undefined') module.exports = Proto;
     t.timer = setTimeout(() => { t.timer = null; setProp(k, t.v); }, 150);
   }
   function requestAll() {
-    send({ type: 'thing.property.get', data: { properties: Object.keys(props) } });
+    send({ type: 'thing.property.get', data: { properties: Object.keys(props).filter(k => k !== 'voice_data') } });
   }
   $('btnGet').onclick = requestAll;
   $('btnSet').onclick = () => {
@@ -654,7 +660,7 @@ if (typeof module !== 'undefined') module.exports = Proto;
     const presets = store.get('presets', []);
     presets.forEach((p, i) => {
       const b = document.createElement('button'); b.className = 'chip'; b.textContent = p.name;
-      b.onclick = () => send({ type: 'thing.property.set', data: p.values }).then(() => { Object.assign(props, p.values); refreshValues(); });
+      b.onclick = () => send({ type: 'thing.property.set', data: unwrapAll(p.values) }).then(() => { Object.assign(props, p.values); refreshValues(); });
       b.oncontextmenu = e => { e.preventDefault(); if (confirm(`Delete preset "${p.name}"?`)) { presets.splice(i, 1); store.set('presets', presets); renderPresets(); } };
       list.appendChild(b);
     });
