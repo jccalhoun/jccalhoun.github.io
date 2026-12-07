@@ -110,7 +110,7 @@
     <div id="musicSens" style="margin-top:10px"></div>
     <label class="field">Microphone gain <span id="sensVal">60</span></label>
     <input id="sens" type="range" min="1" max="100" value="60">
-    <p class="hint">Uses your microphone and sends the loudness to the lights' <code>voice_data</code> setting, like the BrizLabs app does. The lights accept these levels; which mode makes them react is still being worked out.</p>
+    <p class="hint">Uses your microphone and sends the loudness to the lights' <code>voice_data</code> setting, like the BrizLabs app does. Starting this switches the lights to multicolor, which is what the BrizLabs app's music mode does. If they don't react, try effect 1 and raise the microphone gain.</p>
   </section>
 
   <section id="presets" class="hidden">
@@ -146,6 +146,7 @@
         <button id="btnRaw">Send raw</button>
         <button data-raw='{"type":"thing.model.get"}'>thing.model.get</button>
         <button data-raw='{"type":"device.information.get"}'>device.information.get</button>
+        <button id="btnProbe">Look for hidden settings (speed, loop…)</button>
       </div>
       <label class="field">Encryption key (only if the log says replies are encrypted)</label>
       <input id="aesKey" type="text" maxlength="16" placeholder="16-character device secret" autocomplete="off" spellcheck="false">
@@ -317,7 +318,7 @@ if (typeof module !== 'undefined') module.exports = Proto;
 (() => {
   const SERVICE = 0x1910, WRITE_CHAR = 0x2b11, NOTIFY_CHAR = 0x2b10;
   const $ = id => document.getElementById(id);
-  const VERSION = 'v6';
+  const VERSION = 'v9';
   // The lights report every setting as {ts, value}; only the bare value may be sent back.
   const unwrap = v => (v && typeof v === 'object' && !Array.isArray(v) && 'value' in v) ? v.value : v;
   const unwrapAll = o => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, unwrap(v)]));
@@ -511,6 +512,9 @@ if (typeof module !== 'undefined') module.exports = Proto;
     send({ type: 'thing.property.get', data: { properties: Object.keys(props).filter(k => k !== 'voice_data') } });
   }
   $('btnGet').onclick = requestAll;
+  const PROBE = ['speed', 'speed_value', 'scene_speed', 'mode_speed', 'flash_speed', 'dynamic_speed', 'loop', 'loop_mode', 'scene_loop', 'loop_data',
+    'scene_list', 'music_data', 'music_mode', 'colour_data', 'colour_mode', 'mix_data', 'temp_value', 'power_memory', 'timer', 'schedule'];
+  $('btnProbe').onclick = () => { log('info', 'Asking for possible hidden settings; anything the lights recognise will appear in the reply.'); send({ type: 'thing.property.get', data: { properties: PROBE } }); };
   $('btnSet').onclick = () => {
     const name = $('setName').value.trim(); if (!name) return;
     let v = $('setValue').value.trim();
@@ -640,9 +644,12 @@ if (typeof module !== 'undefined') module.exports = Proto;
     bright_value: { label: 'Brightness', range: [1, 100] },
     sensitivity: { label: 'Music sensitivity (on the lights)', range: [0, 100] },
   };
+  // C1 = warm white channel, C2 = multicolor channel (confirmed by watching the lights)
+  const SCENES = ['C1 Steady On (white)', 'C2 Steady On (colors)', 'Color Mixture', 'Fade', 'C1 Breath (white)', 'C2 Breath (colors)', 'C1 Flash (white)', 'C2 Flash (colors)',
+    'Chasing-Flash 1', 'Chasing-Flash 2', 'Sequential', 'Alternating Flash', 'Slow-Glow', 'In Waves'];
   function sceneControl() {
     const wrap = document.createElement('div'); wrap.className = 'prop'; wrap.dataset.key = 'scene_data';
-    wrap.innerHTML = '<div class="prop-head"><span class="prop-name">Effect (multicolor)</span><span class="prop-val"></span></div><div class="row"><button>−</button><input type="number" min="1" style="width:80px"><button>+</button></div><div class="chips" style="margin-top:8px"></div>';
+    wrap.innerHTML = '<div class="prop-head"><span class="prop-name">Effect</span><span class="prop-val"></span></div><div class="row"><button>−</button><input type="number" min="1" style="width:80px"><button>+</button></div><div class="chips" style="margin-top:8px"></div>';
     const [minus, num, plus] = wrap.querySelectorAll('.row > *');
     const go = n => {
       n = Math.max(1, n | 0); num.value = n;
@@ -651,9 +658,9 @@ if (typeof module !== 'undefined') module.exports = Proto;
     };
     minus.onclick = () => go(+num.value - 1); plus.onclick = () => go(+num.value + 1); num.onchange = () => go(+num.value);
     const chips = wrap.querySelector('.chips');
-    for (let i = 1; i <= 16; i++) { const b = document.createElement('button'); b.className = 'chip'; b.textContent = i; b.onclick = () => go(i); chips.appendChild(b); }
-    wrap._update = v => { if (document.activeElement !== num) num.value = v; wrap.querySelector('.prop-val').textContent = v;
-      chips.querySelectorAll('button').forEach(b => b.style.borderColor = +b.textContent === +v ? 'var(--accent)' : ''); };
+    SCENES.forEach((name, i) => { const b = document.createElement('button'); b.className = 'chip'; b.dataset.n = i + 1; b.textContent = `${i + 1} · ${name}`; b.onclick = () => go(i + 1); chips.appendChild(b); });
+    wrap._update = v => { if (document.activeElement !== num) num.value = v; wrap.querySelector('.prop-val').textContent = SCENES[v - 1] ? `${v} · ${SCENES[v - 1]}` : v;
+      chips.querySelectorAll('button').forEach(b => b.style.borderColor = +b.dataset.n === +v ? 'var(--accent)' : ''); };
     wrap._update(props.scene_data);
     return wrap;
   }
@@ -670,14 +677,15 @@ if (typeof module !== 'undefined') module.exports = Proto;
   function renderAll() {
     const keys = Object.keys(props);
     const list = $('propList'); list.textContent = '';
-    keys.forEach(k => list.appendChild(control(k, props[k], false, KNOWN[k] ? { range: KNOWN[k].range, options: KNOWN[k].options, sendAs: KNOWN[k].sendAs } : (k === 'scene_data' ? { range: [1, 16] } : {}))));
+    keys.forEach(k => list.appendChild(control(k, props[k], false, KNOWN[k] ? { range: KNOWN[k].range, options: KNOWN[k].options, sendAs: KNOWN[k].sendAs } : (k === 'scene_data' ? { range: [1, 14] } : /speed/i.test(k) ? { range: [1, 4] } : {}))));
     const q = $('quickBody'); q.textContent = '';
     let n = 0;
     for (const k of ['switch_led', 'work_mode', 'bright_value']) if (k in props) { q.appendChild(control(k, props[k], true, KNOWN[k])); n++; }
     if ('scene_data' in props) { q.appendChild(sceneControl()); n++; }
+    keys.filter(k => /speed/i.test(k)).forEach(k => { q.appendChild(control(k, props[k], true, { label: 'Effect speed', range: [1, 4] })); n++; });
     if ('countdown' in props) { q.appendChild(countdownControl()); n++; }
     // anything else that looks like a light control (e.g. a colour setting that appears in another mode)
-    keys.filter(k => !(k in KNOWN) && !['scene_data', 'countdown', 'voice_data'].includes(k) && (isPower(k) || isBright(k) || isColor(k) || isMode(k)))
+    keys.filter(k => !(k in KNOWN) && !/speed/i.test(k) && !['scene_data', 'countdown', 'voice_data'].includes(k) && (isPower(k) || isBright(k) || isColor(k) || isMode(k)))
       .forEach(k => { q.appendChild(control(k, props[k], true)); n++; });
     const ms = $('musicSens'); ms.textContent = '';
     if ('sensitivity' in props) ms.appendChild(control('sensitivity', props.sensitivity, true, KNOWN.sensitivity));
@@ -785,6 +793,9 @@ if (typeof module !== 'undefined') module.exports = Proto;
         }
       }, 50) };
       $('btnMusic').textContent = 'Stop listening';
+      // The BrizLabs app's music mode is multicolor ("dynamic") plus a stream of voice_data levels.
+      if (props.switch_led === false) setProp('switch_led', true);
+      if (props.work_mode !== 'dynamic') { props.work_mode = 'dynamic'; refreshValues(); send({ type: 'thing.property.set', data: { work_mode: 'colour' } }); }
 
     } catch (e) { log('err', 'Microphone: ' + e.message); }
   }
