@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14161c">
+<title>String Lights</title>
+<style>
+  :root {
+    --bg: #14161c; --panel: #1d2029; --panel2: #252935; --line: #323746;
+    --text: #e9ebf1; --muted: #9298a8; --accent: #ffb347; --ok: #5fd08a; --bad: #ff6b6b;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-size: 16px; }
+  main { max-width: 560px; margin: 0 auto; padding: 16px 14px 60px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+  h1 { font-size: 1.3rem; margin: 0; letter-spacing: .01em; }
+  h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  .status { display: flex; align-items: center; gap: 8px; font-size: .9rem; color: var(--muted); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.busy { background: var(--accent); }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--panel2); color: var(--text); border-radius: 10px; padding: 10px 14px; cursor: pointer; }
+  button:hover { border-color: #4a5165; }
+  button.primary { background: var(--accent); color: #241500; border-color: var(--accent); font-weight: 600; }
+  button.big { width: 100%; padding: 14px; font-size: 1.05rem; }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .grow { flex: 1; }
+  .hint { color: var(--muted); font-size: .85rem; line-height: 1.45; margin: 8px 0 0; }
+  .hint code, .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .82rem; }
+  input[type=text], input[type=number], textarea, select {
+    font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%;
+  }
+  textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .82rem; min-height: 70px; resize: vertical; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  input[type=color] { width: 48px; height: 38px; border: none; background: none; padding: 0; }
+  label.field { display: block; font-size: .85rem; color: var(--muted); margin: 10px 0 4px; }
+  .power { display: flex; align-items: center; justify-content: space-between; }
+  .switch { position: relative; width: 62px; height: 34px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: var(--line); border-radius: 34px; transition: .2s; cursor: pointer; }
+  .slider::before { content: ""; position: absolute; width: 26px; height: 26px; left: 4px; top: 4px; background: #fff; border-radius: 50%; transition: .2s; }
+  .switch input:checked + .slider { background: var(--accent); }
+  .switch input:checked + .slider::before { transform: translateX(28px); }
+  .prop { border-top: 1px solid var(--line); padding: 10px 0; }
+  .prop:first-child { border-top: none; padding-top: 0; }
+  .prop-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .prop-name { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9rem; }
+  .prop-val { color: var(--muted); font-size: .8rem; font-family: ui-monospace, Menlo, Consolas, monospace; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prop .row { margin-top: 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { padding: 8px 12px; border-radius: 999px; font-size: .9rem; }
+  .meter { height: 10px; background: var(--bg); border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
+  .meter > div { height: 100%; width: 0; background: linear-gradient(90deg, #ffb347, #ff5f8f, #8a7dff); transition: width .08s; }
+  #log { background: #0d0f14; border-radius: 8px; padding: 8px; max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-all; margin: 8px 0 0; font-size: .75rem; line-height: 1.4; }
+  .log-in { color: #9fd4ff; } .log-out { color: #ffd59f; } .log-err { color: var(--bad); } .log-info { color: var(--muted); }
+  details > summary { cursor: pointer; color: var(--muted); font-size: .9rem; list-style: none; }
+  details > summary::before { content: "▸ "; } details[open] > summary::before { content: "▾ "; }
+  .warn { background: #3a2a12; border: 1px solid #6b4a1a; color: #ffd9a0; border-radius: 10px; padding: 10px 12px; font-size: .9rem; line-height: 1.45; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>String Lights</h1>
+    <div class="status"><span id="dot" class="dot"></span><span id="statusText">Not connected</span></div>
+  </header>
+
+  <div id="noBt" class="warn hidden">
+    This browser can't use Bluetooth. Open this page in Chrome on Android, or Chrome or Edge on a computer.
+    On iPhone, Safari doesn't support Web Bluetooth; the free <b>Bluefy</b> browser does.
+  </div>
+
+  <section id="connectBox">
+    <button id="btnConnect" class="primary big">Connect to lights</button>
+    <p class="hint">Close the BrizLabs app first — the lights usually accept only one Bluetooth connection at a time.
+      The lights show up as <code>RY</code> or <code>HR</code> in the picker.
+      <a href="#" id="lnkAll" style="color:var(--accent)">Not listed? Show every device.</a></p>
+  </section>
+
+  <section id="quick" class="hidden">
+    <h2>Quick controls</h2>
+    <div id="quickBody"></div>
+    <p id="quickEmpty" class="hint">Controls appear here once the lights report their settings. If nothing shows up after a few seconds, press <b>Ask lights for settings</b> below.</p>
+  </section>
+
+  <section id="music" class="hidden">
+    <h2>Music sync</h2>
+    <div class="row">
+      <button id="btnMusic" class="grow">Start listening</button>
+    </div>
+    <label class="field">Level sent to lights</label>
+    <div class="meter"><div id="meterBar"></div></div>
+    <label class="field">Sensitivity <span id="sensVal">60</span></label>
+    <input id="sens" type="range" min="1" max="100" value="60">
+    <p class="hint">Uses your microphone and sends the loudness to the lights' <code>voice_data</code> setting, like the BrizLabs app does. Put the lights in their music mode first if they have one.</p>
+  </section>
+
+  <section id="presets" class="hidden">
+    <h2>Presets</h2>
+    <div class="row">
+      <input id="presetName" type="text" class="grow" placeholder="Name (e.g. Warm evening)">
+      <button id="btnSavePreset">Save current</button>
+    </div>
+    <div id="presetList" class="chips" style="margin-top:10px"></div>
+    <p class="hint">A preset stores the settings the lights last reported and sends them all back when you tap it. Saved in this browser only.</p>
+  </section>
+
+  <section id="allProps" class="hidden">
+    <h2>All settings the lights reported</h2>
+    <div id="propList"></div>
+    <div class="row" style="margin-top:10px">
+      <button id="btnGet" class="grow">Ask lights for settings</button>
+    </div>
+  </section>
+
+  <section id="tools" class="hidden">
+    <details>
+      <summary>Advanced: send anything, encryption key, log</summary>
+      <label class="field">Set one setting by name</label>
+      <div class="row">
+        <input id="setName" type="text" placeholder="property name" style="flex:1 1 140px">
+        <input id="setValue" type="text" placeholder='value (true, 50, "text")' style="flex:1 1 140px">
+        <button id="btnSet">Send</button>
+      </div>
+      <label class="field">Raw message (JSON)</label>
+      <textarea id="raw">{"type":"thing.property.get","data":{"properties":[]}}</textarea>
+      <div class="row" style="margin-top:6px">
+        <button id="btnRaw">Send raw</button>
+        <button data-raw='{"type":"thing.model.get"}'>thing.model.get</button>
+        <button data-raw='{"type":"device.information.get"}'>device.information.get</button>
+      </div>
+      <label class="field">Encryption key (only if the log says replies are encrypted)</label>
+      <input id="aesKey" type="text" maxlength="16" placeholder="16-character device secret" autocomplete="off" spellcheck="false">
+      <label class="field">Packet size</label>
+      <select id="pktSize">
+        <option value="128">128 bytes (what the app uses)</option>
+        <option value="20">20 bytes (safest, slower)</option>
+        <option value="244">244 bytes</option>
+      </select>
+      <label class="field">Log</label>
+      <div class="row"><button id="btnCopyLog">Copy log</button><button id="btnClearLog">Clear</button><button id="btnDisconnect">Disconnect</button></div>
+      <div id="log" class="mono"></div>
+    </details>
+  </section>
+</main>
+
+<script>
+// ---- BrizLabs (RINO / "RLink") BLE protocol, reverse-engineered from BrizLabs 1.6.6 ----
+// GATT: service 0x1910, write 0x2B11, notify 0x2B10. Advertised name "RY" or "HR".
+// Message = JSON {type, ts, data}, UTF-8 -> (AES-128-ECB/PKCS7 if the device advertises encryptType 1) -> bytes
+// Each packet: FF | cmd(01) | index(2) | totalPackets(2) | totalLen(2) | chunkLen(1) | chunk | sum8(bytes after FF)
+const Proto = (() => {
+  // ---------- tiny AES-128 (ECB) ----------
+  const S = new Uint8Array(256), SI = new Uint8Array(256);
+  (() => {
+    let p = 1, q = 1;
+    do {
+      p = p ^ ((p << 1) & 0xff) ^ (p & 0x80 ? 0x1b : 0);
+      q ^= q << 1; q ^= q << 2; q ^= q << 4; q &= 0xff; if (q & 0x80) q ^= 0x09;
+      const x = q ^ ((q << 1) | (q >> 7)) ^ ((q << 2) | (q >> 6)) ^ ((q << 3) | (q >> 5)) ^ ((q << 4) | (q >> 4));
+      S[p] = (x ^ 0x63) & 0xff;
+    } while (p !== 1);
+    S[0] = 0x63;
+    for (let i = 0; i < 256; i++) SI[S[i]] = i;
+  })();
+  const xt = b => ((b << 1) ^ (b & 0x80 ? 0x1b : 0)) & 0xff;
+  const mul = (a, b) => { let r = 0; while (b) { if (b & 1) r ^= a; a = xt(a); b >>= 1; } return r; };
+  function expand(key) {
+    const w = new Uint8Array(176); w.set(key);
+    let rc = 1;
+    for (let i = 16; i < 176; i += 4) {
+      let t = w.slice(i - 4, i);
+      if (i % 16 === 0) { t = [S[t[1]] ^ rc, S[t[2]], S[t[3]], S[t[0]]]; rc = xt(rc); }
+      for (let j = 0; j < 4; j++) w[i + j] = w[i - 16 + j] ^ t[j];
+    }
+    return w;
+  }
+  function encBlock(b, w) {
+    const s = b.slice();
+    for (let i = 0; i < 16; i++) s[i] ^= w[i];
+    for (let r = 1; r <= 10; r++) {
+      for (let i = 0; i < 16; i++) s[i] = S[s[i]];
+      const t = s.slice();
+      for (let c = 0; c < 4; c++) for (let row = 0; row < 4; row++) s[c * 4 + row] = t[((c + row) % 4) * 4 + row];
+      if (r < 10) for (let c = 0; c < 4; c++) {
+        const a = s.slice(c * 4, c * 4 + 4);
+        s[c * 4] = mul(a[0], 2) ^ mul(a[1], 3) ^ a[2] ^ a[3];
+        s[c * 4 + 1] = a[0] ^ mul(a[1], 2) ^ mul(a[2], 3) ^ a[3];
+        s[c * 4 + 2] = a[0] ^ a[1] ^ mul(a[2], 2) ^ mul(a[3], 3);
+        s[c * 4 + 3] = mul(a[0], 3) ^ a[1] ^ a[2] ^ mul(a[3], 2);
+      }
+      for (let i = 0; i < 16; i++) s[i] ^= w[r * 16 + i];
+    }
+    return s;
+  }
+  function decBlock(b, w) {
+    const s = b.slice();
+    for (let i = 0; i < 16; i++) s[i] ^= w[160 + i];
+    for (let r = 9; r >= 0; r--) {
+      const t = s.slice();
+      for (let c = 0; c < 4; c++) for (let row = 0; row < 4; row++) s[((c + row) % 4) * 4 + row] = t[c * 4 + row];
+      for (let i = 0; i < 16; i++) s[i] = SI[s[i]];
+      for (let i = 0; i < 16; i++) s[i] ^= w[r * 16 + i];
+      if (r > 0) for (let c = 0; c < 4; c++) {
+        const a = s.slice(c * 4, c * 4 + 4);
+        s[c * 4] = mul(a[0], 14) ^ mul(a[1], 11) ^ mul(a[2], 13) ^ mul(a[3], 9);
+        s[c * 4 + 1] = mul(a[0], 9) ^ mul(a[1], 14) ^ mul(a[2], 11) ^ mul(a[3], 13);
+        s[c * 4 + 2] = mul(a[0], 13) ^ mul(a[1], 9) ^ mul(a[2], 14) ^ mul(a[3], 11);
+        s[c * 4 + 3] = mul(a[0], 11) ^ mul(a[1], 13) ^ mul(a[2], 9) ^ mul(a[3], 14);
+      }
+    }
+    return s;
+  }
+  // The app uses key.getBytes(): the 16-character secret string itself is the key.
+  const keyBytes = k => { const b = new TextEncoder().encode(k); if (b.length !== 16) throw new Error('Key must be exactly 16 characters'); return b; };
+  function aesEncrypt(bytes, key) {
+    const w = expand(keyBytes(key)), pad = 16 - (bytes.length % 16);
+    const p = new Uint8Array(bytes.length + pad); p.set(bytes); p.fill(pad, bytes.length);
+    const out = new Uint8Array(p.length);
+    for (let i = 0; i < p.length; i += 16) out.set(encBlock(p.slice(i, i + 16), w), i);
+    return out;
+  }
+  function aesDecrypt(bytes, key) {
+    if (bytes.length % 16) throw new Error('Ciphertext is not a multiple of 16 bytes');
+    const w = expand(keyBytes(key)), out = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i += 16) out.set(decBlock(bytes.slice(i, i + 16), w), i);
+    const pad = out[out.length - 1];
+    if (pad < 1 || pad > 16) throw new Error('Bad padding (wrong key?)');
+    return out.slice(0, out.length - pad);
+  }
+
+  // ---------- framing ----------
+  const hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+  const u16 = n => [(n >> 8) & 0xff, n & 0xff];
+  // packetSize mirrors the app's BK_MTU_SIZE (128 by default); each packet carries packetSize-10 payload bytes.
+  function pack(payload, packetSize = 128, cmd = 0x01) {
+    const chunk = Math.max(1, packetSize - 10);
+    const total = Math.max(1, Math.ceil(payload.length / chunk));
+    const packets = [];
+    for (let i = 0; i < total; i++) {
+      const part = payload.slice(i * chunk, (i + 1) * chunk);
+      const body = [cmd, ...u16(i), ...u16(total), ...u16(payload.length), part.length, ...part];
+      const sum = body.reduce((a, b) => a + b, 0) & 0xff;
+      packets.push(Uint8Array.from([0xff, ...body, sum]));
+    }
+    return packets;
+  }
+  // Reassembles notification packets. feed() returns the full payload when the last packet arrives.
+  class Assembler {
+    constructor() { this.parts = []; }
+    feed(pkt) {
+      const b = pkt instanceof Uint8Array ? pkt : new Uint8Array(pkt.buffer || pkt);
+      if (b.length < 10) return null;
+      const idx = (b[2] << 8) | b[3], total = (b[4] << 8) | b[5];
+      const body = b.slice(1, b.length - 1);
+      const sumOk = (body.reduce((a, x) => a + x, 0) & 0xff) === b[b.length - 1];
+      if (idx === 0) this.parts = [];
+      this.parts[idx] = b.slice(9, b.length - 1);
+      this.lastSumOk = sumOk;
+      if (idx >= total - 1) {
+        const all = this.parts.filter(Boolean);
+        const len = all.reduce((a, p) => a + p.length, 0), out = new Uint8Array(len);
+        let o = 0; for (const p of all) { out.set(p, o); o += p.length; }
+        this.parts = [];
+        return out;
+      }
+      return null;
+    }
+  }
+  function encode(obj, key, packetSize) {
+    let bytes = new TextEncoder().encode(JSON.stringify(obj));
+    if (key) bytes = aesEncrypt(bytes, key);
+    return pack(bytes, packetSize);
+  }
+  // Returns {json, text, encrypted}. Tries plaintext first, then the key if one is set.
+  function decode(payload, key) {
+    const text = new TextDecoder().decode(payload);
+    try { return { json: JSON.parse(text), text, encrypted: false }; } catch (_) {}
+    if (key) {
+      try { const t = new TextDecoder().decode(aesDecrypt(payload, key)); return { json: JSON.parse(t), text: t, encrypted: true }; } catch (_) {}
+    }
+    return { json: null, text: hex(payload), encrypted: null };
+  }
+  // Manufacturer data as Web Bluetooth gives it (company ID already stripped).
+  function parseAdvert(dv) {
+    const b = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+    if (b.length < 19) return { raw: hex(b) };
+    return {
+      raw: hex(b), flags: b[0], protocolVersion: b[1], encryptType: b[2],
+      canBind: !((b[0] >> 6) & 1), deviceUuid: new TextDecoder().decode(b.slice(b.length - 16)),
+    };
+  }
+  return { aesEncrypt, aesDecrypt, pack, Assembler, encode, decode, parseAdvert, hex };
+})();
+if (typeof module !== 'undefined') module.exports = Proto;
+
+</script>
+<script>
+(() => {
+  const SERVICE = 0x1910, WRITE_CHAR = 0x2b11, NOTIFY_CHAR = 0x2b10;
+  const $ = id => document.getElementById(id);
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('lights.' + k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
+    set(k, v) { try { localStorage.setItem('lights.' + k, JSON.stringify(v)); } catch (_) {} },
+  };
+
+  let device = null, writeChar = null, assembler = new Proto.Assembler();
+  let props = {};           // last reported values
+  let advert = null;        // parsed manufacturer data if available
+  let sendChain = Promise.resolve();
+
+  // ---------- log ----------
+  const logEl = $('log');
+  function log(kind, msg) {
+    const line = document.createElement('div');
+    line.className = 'log-' + kind;
+    const t = new Date().toLocaleTimeString();
+    line.textContent = `${t} ${kind === 'out' ? '→' : kind === 'in' ? '←' : '·'} ${msg}`;
+    logEl.appendChild(line);
+    while (logEl.childNodes.length > 400) logEl.removeChild(logEl.firstChild);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  $('btnCopyLog').onclick = async () => {
+    const txt = Array.from(logEl.childNodes, n => n.textContent).join('\n');
+    try { await navigator.clipboard.writeText(txt); $('btnCopyLog').textContent = 'Copied'; }
+    catch (_) { const r = document.createRange(); r.selectNodeContents(logEl); getSelection().removeAllRanges(); getSelection().addRange(r); $('btnCopyLog').textContent = 'Selected — copy it'; }
+    setTimeout(() => $('btnCopyLog').textContent = 'Copy log', 2000);
+  };
+  $('btnClearLog').onclick = () => { logEl.textContent = ''; };
+
+  // ---------- settings ----------
+  $('aesKey').value = store.get('aesKey', '');
+  $('aesKey').oninput = () => store.set('aesKey', $('aesKey').value.trim());
+  $('pktSize').value = String(store.get('pktSize', 128));
+  $('pktSize').onchange = () => store.set('pktSize', +$('pktSize').value);
+  const key = () => { const k = $('aesKey').value.trim(); return k.length === 16 ? k : null; };
+
+  function setStatus(text, state) {
+    $('statusText').textContent = text;
+    $('dot').className = 'dot' + (state ? ' ' + state : '');
+  }
+
+  if (!navigator.bluetooth) { $('noBt').classList.remove('hidden'); $('btnConnect').disabled = true; }
+
+  // ---------- connect ----------
+  async function connect(all) {
+    try {
+      setStatus('Choosing…', 'busy');
+      const opts = all
+        ? { acceptAllDevices: true, optionalServices: [SERVICE] }
+        : { filters: [{ name: 'RY' }, { name: 'HR' }, { namePrefix: 'RY' }, { namePrefix: 'HR' }, { services: [SERVICE] }], optionalServices: [SERVICE] };
+      device = await navigator.bluetooth.requestDevice(opts);
+      device.addEventListener('gattserverdisconnected', onDisconnected);
+      log('info', `Picked "${device.name || '(no name)'}"`);
+      watchAdvert();
+      await openGatt();
+    } catch (e) {
+      setStatus('Not connected');
+      if (e.name !== 'NotFoundError') log('err', 'Connect failed: ' + e.message);
+    }
+  }
+  async function openGatt() {
+    setStatus('Connecting…', 'busy');
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(SERVICE);
+    writeChar = await svc.getCharacteristic(WRITE_CHAR);
+    const notify = await svc.getCharacteristic(NOTIFY_CHAR);
+    notify.addEventListener('characteristicvaluechanged', onNotify);
+    await notify.startNotifications();
+    log('info', `Connected. Write supports: ${writeChar.properties.writeWithoutResponse ? 'without-response ' : ''}${writeChar.properties.write ? 'with-response' : ''}`);
+    setStatus('Connected', 'on');
+    ['quick', 'music', 'presets', 'allProps', 'tools'].forEach(id => $(id).classList.remove('hidden'));
+    $('btnConnect').textContent = 'Reconnect';
+    renderPresets();
+    const saved = store.get('props.' + device.id, null);
+    if (saved && !Object.keys(props).length) { props = saved; renderAll(); }
+    setTimeout(requestAll, 400);
+  }
+  function onDisconnected() {
+    setStatus('Disconnected');
+    log('info', 'Lights disconnected');
+    writeChar = null;
+    stopMusic();
+  }
+  $('btnConnect').onclick = () => device && !device.gatt.connected ? openGatt().catch(e => { log('err', e.message); setStatus('Not connected'); }) : connect(false);
+  $('lnkAll').onclick = e => { e.preventDefault(); connect(true); };
+  $('btnDisconnect').onclick = () => { if (device && device.gatt.connected) device.gatt.disconnect(); };
+
+  // Reads the manufacturer data to learn whether this unit encrypts (needs Chrome's advertisement support).
+  async function watchAdvert() {
+    if (!device.watchAdvertisements) { log('info', 'Browser cannot read advertisements; encryption mode will be detected from replies.'); return; }
+    device.addEventListener('advertisementreceived', ev => {
+      if (advert) return;
+      for (const [company, dv] of ev.manufacturerData) {
+        advert = Proto.parseAdvert(dv);
+        log('info', `Advert (company 0x${company.toString(16)}): ${JSON.stringify(advert)}`);
+        if (advert.encryptType === 1 && !key()) log('err', 'These lights advertise encryption (encryptType 1). Replies will be unreadable without the device key.');
+      }
+    });
+    try { await device.watchAdvertisements(); setTimeout(() => device.unwatchAdvertisements && device.unwatchAdvertisements(), 15000); }
+    catch (e) { log('info', 'Advertisement watch unavailable: ' + e.message); }
+  }
+
+  // ---------- send / receive ----------
+  function send(obj) {
+    const msg = Object.assign({ ts: Math.floor(Date.now() / 1000) }, obj);
+    sendChain = sendChain.then(() => writeMsg(msg)).catch(e => log('err', 'Send failed: ' + e.message));
+    return sendChain;
+  }
+  async function writeMsg(msg, retrySmall = true) {
+    if (!writeChar) { log('err', 'Not connected'); return; }
+    const size = +$('pktSize').value;
+    const packets = Proto.encode(msg, key(), size);
+    log('out', JSON.stringify(msg) + (key() ? ' [encrypted]' : '') + ` (${packets.length} pkt)`);
+    try {
+      for (const p of packets) {
+        if (writeChar.properties.writeWithoutResponse && !writeChar.properties.write) await writeChar.writeValueWithoutResponse(p);
+        else await writeChar.writeValueWithResponse(p);
+        if (packets.length > 1) await new Promise(r => setTimeout(r, 30));
+      }
+    } catch (e) {
+      if (retrySmall && size > 20) {
+        log('info', `Write of ${size}-byte packets failed (${e.message}); switching to 20-byte packets.`);
+        $('pktSize').value = '20'; store.set('pktSize', 20);
+        return writeMsg(msg, false);
+      }
+      throw e;
+    }
+  }
+  function onNotify(ev) {
+    const pkt = new Uint8Array(ev.target.value.buffer);
+    if (pkt[0] !== 0xff) { log('in', 'raw ' + Proto.hex(pkt)); return; }
+    const payload = assembler.feed(pkt);
+    if (!payload) return;
+    const r = Proto.decode(payload, key());
+    if (!r.json) {
+      log('err', `Unreadable reply (${payload.length} bytes)${payload.length % 16 === 0 ? ' — looks encrypted; a device key is needed' : ''}: ${r.text}`);
+      return;
+    }
+    log('in', r.text + (r.encrypted ? ' [decrypted]' : ''));
+    handle(r.json);
+  }
+  function handle(m) {
+    const type = m.type || '';
+    if (type === 'time') {   // the lights ask for the clock; the app answers like this
+      const offset = -new Date().getTimezoneOffset() * 60;
+      send({ type: 'time.response', data: { ts: Math.floor(Date.now() / 1000), zone_offset: offset, sys_tz: Intl.DateTimeFormat().resolvedOptions().timeZone } });
+      return;
+    }
+    const data = m.data && typeof m.data === 'object' ? (m.data.properties && !Array.isArray(m.data.properties) ? m.data.properties : m.data) : null;
+    if (data && (type === 'thing.property.report' || type === 'thing.property.get.response')) {
+      let changed = false;
+      for (const [k, v] of Object.entries(data)) {
+        if (k === 'properties' || k === 'devices') continue;
+        if (!(k in props)) changed = true;
+        props[k] = v;
+      }
+      store.set('props.' + (device && device.id), props);
+      changed ? renderAll() : refreshValues();
+    }
+  }
+  const setProp = (k, v) => { props[k] = v; refreshValues(); return send({ type: 'thing.property.set', data: { [k]: v } }); };
+  // Sliders fire constantly; only send the latest value at most every 150 ms.
+  const throttled = {};
+  function setPropThrottled(k, v) {
+    props[k] = v;
+    const t = throttled[k] || (throttled[k] = { v, timer: null });
+    t.v = v;
+    if (t.timer) return;
+    t.timer = setTimeout(() => { t.timer = null; setProp(k, t.v); }, 150);
+  }
+  function requestAll() {
+    send({ type: 'thing.property.get', data: { properties: Object.keys(props) } });
+  }
+  $('btnGet').onclick = requestAll;
+  $('btnSet').onclick = () => {
+    const name = $('setName').value.trim(); if (!name) return;
+    let v = $('setValue').value.trim();
+    try { v = JSON.parse(v); } catch (_) {}
+    setProp(name, v);
+  };
+  $('btnRaw').onclick = () => { try { send(JSON.parse($('raw').value)); } catch (e) { log('err', 'Bad JSON: ' + e.message); } };
+  document.querySelectorAll('[data-raw]').forEach(b => b.onclick = () => send(JSON.parse(b.dataset.raw)));
+
+  // ---------- controls ----------
+  const isPower = k => /^(switch|power|on_?off|led_switch|switch_led|light_switch|onoff)$/i.test(k) || /switch|power/i.test(k);
+  const isBright = k => /bright|lumin|dim|level/i.test(k);
+  const isColor = k => /colou?r|hsv|rgb/i.test(k);
+  const isMode = k => /mode|scene|effect|pattern/i.test(k);
+  const isHex = v => typeof v === 'string' && /^#?[0-9a-f]{6}$|^[0-9a-f]{12}$/i.test(v);
+
+  function numRange(k, v) {
+    if (isBright(k) || /temp/i.test(k)) return v > 100 ? [0, 1000] : [0, 100];
+    if (isMode(k)) return [0, Math.max(20, v * 2)];
+    return [0, Math.max(255, Math.ceil((v || 1) * 2))];
+  }
+  function hsvHexToRgb(s) { // 12-hex "hhhhssssvvvv": h 0-360, s/v 0-1000 (Tuya-style, common in these platforms)
+    const h = parseInt(s.slice(0, 4), 16), sa = parseInt(s.slice(4, 8), 16) / 1000, va = parseInt(s.slice(8, 12), 16) / 1000;
+    const f = n => { const k = (n + h / 60) % 6; return va - va * sa * Math.max(0, Math.min(k, 4 - k, 1)); };
+    return '#' + [f(5), f(3), f(1)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+  }
+  function rgbToHsvHex(hex) {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+    let h = 0;
+    if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h = Math.round((h * 60 + 360) % 360);
+    const s = Math.round((max ? d / max : 0) * 1000), v = Math.round(max * 1000);
+    return [h, s, v].map(n => n.toString(16).padStart(4, '0')).join('');
+  }
+
+  function control(k, v, quick) {
+    const wrap = document.createElement('div');
+    wrap.className = 'prop';
+    wrap.dataset.key = k;
+    const head = document.createElement('div'); head.className = 'prop-head';
+    head.innerHTML = `<span class="prop-name"></span><span class="prop-val"></span>`;
+    head.firstChild.textContent = quick ? prettyName(k) : k;
+    wrap.appendChild(head);
+    const row = document.createElement('div'); row.className = 'row';
+    if (typeof v === 'boolean' || (isPower(k) && (v === 0 || v === 1))) {
+      const isNum = typeof v !== 'boolean';
+      wrap.classList.add('power'); head.style.flex = '1';
+      const sw = document.createElement('label'); sw.className = 'switch';
+      sw.innerHTML = '<input type="checkbox"><span class="slider"></span>';
+      const cb = sw.firstChild;
+      cb.onchange = () => setProp(k, isNum ? (cb.checked ? 1 : 0) : cb.checked);
+      wrap.appendChild(sw);
+      wrap._update = val => { cb.checked = !!val; };
+    } else if (typeof v === 'number') {
+      const [min, max] = numRange(k, v);
+      const r = document.createElement('input'); r.type = 'range'; r.min = min; r.max = Math.max(max, v); r.className = 'grow';
+      const n = document.createElement('input'); n.type = 'number'; n.style.width = '90px';
+      r.oninput = () => { n.value = r.value; setPropThrottled(k, +r.value); };
+      n.onchange = () => { r.value = n.value; setProp(k, +n.value); };
+      row.append(r, n);
+      wrap.appendChild(row);
+      wrap._update = val => { if (document.activeElement !== r) r.value = val; if (document.activeElement !== n) n.value = val; };
+    } else if (typeof v === 'string') {
+      const t = document.createElement('input'); t.type = 'text'; t.className = 'grow mono';
+      t.onchange = () => setProp(k, t.value);
+      if (isHex(v) || isColor(k)) {
+        const c = document.createElement('input'); c.type = 'color';
+        c.oninput = () => {
+          const cur = props[k];
+          const out = typeof cur === 'string' && /^[0-9a-f]{12}$/i.test(cur) ? rgbToHsvHex(c.value) : (typeof cur === 'string' && !cur.startsWith('#') ? c.value.slice(1) : c.value);
+          t.value = out; setPropThrottled(k, out);
+        };
+        row.append(c);
+        wrap._update = val => {
+          if (document.activeElement !== t) t.value = val;
+          if (typeof val === 'string' && document.activeElement !== c) {
+            if (/^[0-9a-f]{12}$/i.test(val)) c.value = hsvHexToRgb(val);
+            else if (/^#?[0-9a-f]{6}$/i.test(val)) c.value = '#' + val.replace('#', '');
+          }
+        };
+      } else wrap._update = val => { if (document.activeElement !== t) t.value = val; };
+      row.prepend(t);
+      wrap.appendChild(row);
+    } else {
+      const ta = document.createElement('textarea');
+      const b = document.createElement('button'); b.textContent = 'Send';
+      b.onclick = () => { try { setProp(k, JSON.parse(ta.value)); } catch (e) { log('err', `Bad JSON for ${k}: ${e.message}`); } };
+      row.append(ta, b); ta.className = 'grow';
+      wrap.appendChild(row);
+      wrap._update = val => { if (document.activeElement !== ta) ta.value = JSON.stringify(val); };
+    }
+    const shown = head.lastChild;
+    const upd = wrap._update;
+    wrap._update = val => { upd(val); shown.textContent = typeof val === 'object' ? JSON.stringify(val) : String(val); };
+    wrap._update(v);
+    return wrap;
+  }
+  function prettyName(k) {
+    if (isPower(k)) return 'Power';
+    if (isBright(k)) return 'Brightness';
+    if (isColor(k)) return 'Color';
+    if (isMode(k)) return 'Mode / effect';
+    return k.replace(/_/g, ' ');
+  }
+  function renderAll() {
+    const keys = Object.keys(props);
+    const list = $('propList'); list.textContent = '';
+    keys.forEach(k => list.appendChild(control(k, props[k], false)));
+    const q = $('quickBody'); q.textContent = '';
+    const picks = [keys.find(isPower), keys.find(isBright), keys.find(isColor), keys.find(isMode)].filter(Boolean);
+    [...new Set(picks)].forEach(k => q.appendChild(control(k, props[k], true)));
+    $('quickEmpty').classList.toggle('hidden', picks.length > 0);
+  }
+  function refreshValues() {
+    let missing = false;
+    document.querySelectorAll('.prop[data-key]').forEach(el => { if (el.dataset.key in props) el._update(props[el.dataset.key]); });
+    Object.keys(props).forEach(k => { if (!$('propList').querySelector(`[data-key="${CSS.escape(k)}"]`)) missing = true; });
+    if (missing) renderAll();
+  }
+
+  // ---------- presets ----------
+  function renderPresets() {
+    const list = $('presetList'); list.textContent = '';
+    const presets = store.get('presets', []);
+    presets.forEach((p, i) => {
+      const b = document.createElement('button'); b.className = 'chip'; b.textContent = p.name;
+      b.onclick = () => send({ type: 'thing.property.set', data: p.values }).then(() => { Object.assign(props, p.values); refreshValues(); });
+      b.oncontextmenu = e => { e.preventDefault(); if (confirm(`Delete preset "${p.name}"?`)) { presets.splice(i, 1); store.set('presets', presets); renderPresets(); } };
+      list.appendChild(b);
+    });
+    if (!presets.length) list.innerHTML = '<span class="hint" style="margin:0">No presets yet. (Long-press or right-click a preset to delete it.)</span>';
+  }
+  $('btnSavePreset').onclick = () => {
+    const name = $('presetName').value.trim() || `Preset ${store.get('presets', []).length + 1}`;
+    const values = {};
+    for (const [k, v] of Object.entries(props)) if (k !== 'voice_data') values[k] = v;
+    if (!Object.keys(values).length) { log('err', 'Nothing to save yet — the lights have not reported any settings.'); return; }
+    const presets = store.get('presets', []); presets.push({ name, values }); store.set('presets', presets);
+    $('presetName').value = ''; renderPresets();
+  };
+
+  // ---------- music sync ----------
+  let audio = null;
+  $('sens').oninput = () => { $('sensVal').textContent = $('sens').value; };
+  async function startMusic() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const ctx = new AudioContext(), src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser();
+      an.fftSize = 1024; src.connect(an);
+      const buf = new Float32Array(an.fftSize);
+      let last = -1, lastT = 0, smooth = 0;
+      audio = { ctx, stream, timer: setInterval(() => {
+        an.getFloatTimeDomainData(buf);
+        let sum = 0; for (const x of buf) sum += x * x;
+        const rms = Math.sqrt(sum / buf.length);
+        const gain = +$('sens').value / 20;               // 1..100 → 0.05..5
+        const level = Math.min(100, Math.round(Math.sqrt(rms) * 140 * gain));
+        smooth = level > smooth ? level : smooth * 0.8 + level * 0.2;
+        const e = Math.round(smooth);
+        $('meterBar').style.width = e + '%';
+        const now = performance.now();
+        if (writeChar && (last < 0 || Math.abs(e - last) >= 5) && now - lastT >= 300) {   // same pacing rule as the app
+          last = e; lastT = now;
+          sendChain = sendChain.then(() => writeMsg({ ts: Math.floor(Date.now() / 1000), type: 'thing.property.set', data: { voice_data: e } })).catch(() => {});
+        }
+      }, 50) };
+      $('btnMusic').textContent = 'Stop listening';
+    } catch (e) { log('err', 'Microphone: ' + e.message); }
+  }
+  function stopMusic() {
+    if (!audio) return;
+    clearInterval(audio.timer); audio.stream.getTracks().forEach(t => t.stop()); audio.ctx.close();
+    audio = null; $('btnMusic').textContent = 'Start listening'; $('meterBar').style.width = '0';
+  }
+  $('btnMusic').onclick = () => audio ? stopMusic() : startMusic();
+
+  window.addEventListener('beforeunload', () => { if (device && device.gatt.connected) device.gatt.disconnect(); });
+})();
+</script>
+</body>
+</html>
