@@ -98,7 +98,7 @@
     <div id="musicSens" style="margin-top:10px"></div>
     <label class="field">Microphone gain <span id="sensVal">60</span></label>
     <input id="sens" type="range" min="1" max="100" value="60">
-    <p class="hint">Uses your microphone and sends the loudness to the lights' <code>voice_data</code> setting, like the BrizLabs app does. Starting this also switches the lights to <code>music</code> mode.</p>
+    <p class="hint">Uses your microphone and sends the loudness to the lights' <code>voice_data</code> setting, like the BrizLabs app does. The lights accept these levels; which mode makes them react is still being worked out.</p>
   </section>
 
   <section id="presets" class="hidden">
@@ -305,7 +305,7 @@ if (typeof module !== 'undefined') module.exports = Proto;
 (() => {
   const SERVICE = 0x1910, WRITE_CHAR = 0x2b11, NOTIFY_CHAR = 0x2b10;
   const $ = id => document.getElementById(id);
-  const VERSION = 'v3';
+  const VERSION = 'v4';
   // The lights report every setting as {ts, value}; only the bare value may be sent back.
   const unwrap = v => (v && typeof v === 'object' && !Array.isArray(v) && 'value' in v) ? v.value : v;
   const unwrapAll = o => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, unwrap(v)]));
@@ -463,7 +463,9 @@ if (typeof module !== 'undefined') module.exports = Proto;
       let changed = false;
       for (const [k, v] of Object.entries(data)) {
         if (k === 'properties' || k === 'devices') continue;
-        const val = unwrap(v);
+        if (v && typeof v === 'object' && !('value' in v) && 'ts' in v) { log('err', `Lights rejected that ${k} value`); refreshValues(); continue; }
+        let val = unwrap(v);
+        if (k === 'scene_data' && val !== '' && !isNaN(val)) val = +val;   // reported as text, sent as a number
         if (!(k in props) || typeof props[k] !== typeof val) changed = true;
         props[k] = val;
       }
@@ -534,7 +536,7 @@ if (typeof module !== 'undefined') module.exports = Proto;
       const sel = document.createElement('select'); sel.className = 'grow';
       const fill = val => {
         sel.textContent = '';
-        [...new Set([...opts.options, val])].forEach(o => { const op = document.createElement('option'); op.value = op.textContent = o; sel.appendChild(op); });
+        [...new Set([...opts.options, val])].forEach(o => { const op = document.createElement('option'); op.value = o; op.textContent = (opts.labels && opts.labels[o]) || o; sel.appendChild(op); });
       };
       sel.onchange = () => setProp(k, sel.value);
       row.appendChild(sel); wrap.appendChild(row);
@@ -601,18 +603,23 @@ if (typeof module !== 'undefined') module.exports = Proto;
     return k.replace(/_/g, ' ');
   }
   // Settings the SLCL004 reports. Ranges and mode names past "white" are educated guesses (see notes in the chat).
-  const MODES = ['white', 'colour', 'scene', 'music'];
+  const MODES = ['white', 'dynamic'];
+  const MODE_LABELS = { white: 'Warm white', dynamic: 'Multicolor effects' };
   const KNOWN = {
     switch_led: { label: 'Power' },
-    work_mode: { label: 'Mode', options: MODES },
+    work_mode: { label: 'Mode', options: MODES, labels: MODE_LABELS },
     bright_value: { label: 'Brightness', range: [1, 100] },
     sensitivity: { label: 'Music sensitivity (on the lights)', range: [0, 100] },
   };
   function sceneControl() {
     const wrap = document.createElement('div'); wrap.className = 'prop'; wrap.dataset.key = 'scene_data';
-    wrap.innerHTML = '<div class="prop-head"><span class="prop-name">Scene / effect</span><span class="prop-val"></span></div><div class="row"><button>−</button><input type="number" min="1" style="width:80px"><button>+</button></div><div class="chips" style="margin-top:8px"></div>';
+    wrap.innerHTML = '<div class="prop-head"><span class="prop-name">Effect (multicolor)</span><span class="prop-val"></span></div><div class="row"><button>−</button><input type="number" min="1" style="width:80px"><button>+</button></div><div class="chips" style="margin-top:8px"></div>';
     const [minus, num, plus] = wrap.querySelectorAll('.row > *');
-    const go = n => { n = Math.max(1, n | 0); num.value = n; setProp('scene_data', n); };
+    const go = n => {
+      n = Math.max(1, n | 0); num.value = n;
+      if (props.work_mode !== 'dynamic') setProp('work_mode', 'dynamic');
+      setProp('scene_data', n);
+    };
     minus.onclick = () => go(+num.value - 1); plus.onclick = () => go(+num.value + 1); num.onchange = () => go(+num.value);
     const chips = wrap.querySelector('.chips');
     for (let i = 1; i <= 16; i++) { const b = document.createElement('button'); b.className = 'chip'; b.textContent = i; b.onclick = () => go(i); chips.appendChild(b); }
@@ -634,7 +641,7 @@ if (typeof module !== 'undefined') module.exports = Proto;
   function renderAll() {
     const keys = Object.keys(props);
     const list = $('propList'); list.textContent = '';
-    keys.forEach(k => list.appendChild(control(k, props[k], false, KNOWN[k] ? { range: KNOWN[k].range, options: KNOWN[k].options } : {})));
+    keys.forEach(k => list.appendChild(control(k, props[k], false, KNOWN[k] ? { range: KNOWN[k].range, options: KNOWN[k].options } : (k === 'scene_data' ? { range: [1, 16] } : {}))));
     const q = $('quickBody'); q.textContent = '';
     let n = 0;
     for (const k of ['switch_led', 'work_mode', 'bright_value']) if (k in props) { q.appendChild(control(k, props[k], true, KNOWN[k])); n++; }
@@ -701,7 +708,7 @@ if (typeof module !== 'undefined') module.exports = Proto;
         }
       }, 50) };
       $('btnMusic').textContent = 'Stop listening';
-      if ('work_mode' in props && props.work_mode !== 'music') setProp('work_mode', 'music');
+
     } catch (e) { log('err', 'Microphone: ' + e.message); }
   }
   function stopMusic() {
